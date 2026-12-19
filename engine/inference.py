@@ -37,7 +37,7 @@ def decode(heads, size, threshold):
     boxes, scores = torch.cat(boxes), torch.cat(scores)
     result = []
     for i in nms(boxes, scores, 0.45):
-        item = detection(boxes[i].tolist(), scores[i].item(), "图标", size)
+        item = detection(boxes[i].tolist(), scores[i].item(), "Icon", size)
         if item:
             result.append(item)
     return result
@@ -59,15 +59,21 @@ class OmniDetector:
         return decode(heads, image.size, threshold)
 
 
+class ModelError(ValueError):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
 class UltralyticsDetector:
     def __init__(self, path, device):
         if not Path(path).is_file() or Path(path).suffix.lower() != ".pt":
-            raise ValueError("找不到本地 .pt 权重，请重新添加模型")
+            raise ModelError("missing_weights", "Local .pt file not found. Add the model again.")
         from ultralytics import YOLO
         self.device = device
         self.model = YOLO(path)
         if self.model.task != "detect":
-            raise ValueError("目前仅支持 Ultralytics 目标检测模型")
+            raise ModelError("unsupported_model", "Only Ultralytics object detection models are supported.")
 
     def __call__(self, image, threshold):
         result = self.model.predict(image, imgsz=SIZE, conf=threshold, iou=0.45,

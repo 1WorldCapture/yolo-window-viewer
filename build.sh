@@ -50,6 +50,7 @@ iconset="$stage/WindowLens.iconset"
 mkdir -p "$app/Contents/"{MacOS,Resources} "$iconset"
 cp .build/release/WindowLens "$app/Contents/MacOS/"
 cp Info.plist "$app/Contents/"
+cp -R Resources/*.lproj "$app/Contents/Resources/"
 for size in 16 32 128 256 512; do
     for scale in 1 2; do
         pixels=$((size*scale))

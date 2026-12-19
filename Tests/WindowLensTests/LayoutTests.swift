@@ -35,8 +35,8 @@ final class LayoutTests: XCTestCase {
         let result = try JSONDecoder().decode(Response.self, from: Data(raw.utf8))
         var item = try XCTUnwrap(result.items?.first)
         XCTAssertEqual(item.percent, "81%")
-        XCTAssertEqual(item.title, "按钮")
+        XCTAssertEqual(item.title(iconName: nil), "按钮")
         item.caption = "搜索"
-        XCTAssertEqual(item.title, "搜索")
+        XCTAssertEqual(item.title(iconName: nil), "搜索")
     }
 }

@@ -5,8 +5,15 @@ import UniformTypeIdentifiers
 final class Session: ObservableObject {
     @Published var windows = [Target]()
     @Published var target: Target?
-    @Published var models = UserDefaults.standard.stringArray(forKey: "detectors") ?? []
-    @Published var model = UserDefaults.standard.string(forKey: "model") ?? "omni"
+    private let defaults: UserDefaults?
+    @Published var language: AppLanguage {
+        didSet {
+            defaults?.set(language.rawValue, forKey: "interfaceLanguage")
+            redraw()
+        }
+    }
+    @Published var models: [String]
+    @Published var model: String
     @Published var captions = true
     @Published var limit = 16
     @Published var threshold = 0.25 { didSet { focus = nil } }
@@ -17,8 +24,11 @@ final class Session: ObservableObject {
     @Published var selecting = false
     @Published var busy = false
     @Published private(set) var live = false
-    @Published var status = "选择一个窗口开始评测"
-    @Published var failure: String?
+    @Published private var message = Phrase.initial
+    @Published private var issue: Phrase?
+    var status: String { language[message] }
+    var failure: String? { issue.map { language[$0] } }
+    var iconName: String? { model == "omni" ? language[.icon] : nil }
     @Published var items = [Detection]()
     @Published var snapshot: Snapshot?
     @Published var focus: Int? { didSet { redraw() } }
@@ -44,7 +54,11 @@ final class Session: ObservableObject {
         model == "omni" ? "OmniParser · icon_detect_v3" : URL(fileURLWithPath: model).lastPathComponent
     }
 
-    init() {
+    init(defaults: UserDefaults? = .standard) {
+        self.defaults = defaults
+        language = AppLanguage(rawValue: defaults?.string(forKey: "interfaceLanguage") ?? "") ?? .english
+        models = defaults?.stringArray(forKey: "detectors") ?? []
+        model = defaults?.string(forKey: "model") ?? "omni"
         if !models.contains(model) { model = "omni" }
         refresh()
     }
@@ -65,29 +79,29 @@ final class Session: ObservableObject {
         clear()
         target = window
         region = .unit
-        status = window == nil ? "请选择窗口" : "已就绪 · 可手动或实时识别"
+        message = window == nil ? .choose : .ready
     }
 
     func switchModel(_ path: String) {
         guard path != model else { return }
         clear(keepFrame: reuse)
         model = path
-        UserDefaults.standard.set(model, forKey: "model")
-        status = snapshot == nil ? "已切换模型 · 点击识别" : "已保留截图 · 点击识别以对比"
+        defaults?.set(model, forKey: "model")
+        message = snapshot == nil ? .switched : .retained
     }
 
     func importModel() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "pt") ?? .data]
-        panel.message = "选择可信来源的 Ultralytics 检测权重。加载 .pt 文件可能执行其中的代码。"
-        panel.prompt = "添加模型"
+        panel.message = language[.importHint]
+        panel.prompt = language[.add]
         panel.level = .popUpMenu
         NSApp.activate(ignoringOtherApps: true)
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let path = url.standardizedFileURL.path
         if !models.contains(path) {
             models.append(path)
-            UserDefaults.standard.set(models, forKey: "detectors")
+            defaults?.set(models, forKey: "detectors")
         }
         switchModel(path)
     }
@@ -95,7 +109,7 @@ final class Session: ObservableObject {
     func removeModel() {
         guard model != "omni" else { return }
         models.removeAll { $0 == model }
-        UserDefaults.standard.set(models, forKey: "detectors")
+        defaults?.set(models, forKey: "detectors")
         switchModel("omni")
     }
 
@@ -112,7 +126,7 @@ final class Session: ObservableObject {
         overlay.select(nil)
         items = []
         focus = nil
-        failure = nil
+        issue = nil
         if !keepFrame {
             timer?.invalidate()
             timer = nil
@@ -120,25 +134,25 @@ final class Session: ObservableObject {
             snapshot = nil
             reuse = false
         }
-        status = "已清除结果"
+        message = .cleared
     }
 
     func selectRegion() {
         if selecting { clear(); return }
         guard let target, let current = Target.list().first(where: target.matches) else {
-            failure = LensError.changed.localizedDescription
+            issue = .windowLost
             return
         }
         clear()
         selecting = true
-        status = "拖动框选检测区域 · 右键取消"
+        message = .selecting
         track(current)
         guard selecting else { return }
         overlay.select { [weak self] rect in
             guard let self else { return }
             clear()
             if let rect { region = rect }
-            status = rect == nil ? "已取消框选" : "已框选 · 点击识别"
+            message = rect == nil ? .cancelled : .selected
         }
     }
 
@@ -161,7 +175,7 @@ final class Session: ObservableObject {
                 return
             }
             clear()
-            status = "窗口已变化，请重新识别"
+            message = .changed
             return
         }
         overlay.position(window, covered: covered)
@@ -179,6 +193,7 @@ final class Session: ObservableObject {
         marks.items = filtered
         marks.region = region
         marks.style = style
+        marks.iconName = iconName
         marks.focus = marks.items.contains(where: { $0.0 == focus }) ? focus : nil
         marks.needsDisplay = true
         if visible && !marks.items.isEmpty && tracked != nil {
@@ -194,7 +209,7 @@ final class Session: ObservableObject {
             startLive(resizing: false, window: target)
         } else if live {
             clear()
-            status = "实时识别已停止"
+            message = .stopped
         }
     }
 
@@ -203,7 +218,7 @@ final class Session: ObservableObject {
         live = true
         if !resizing { visible = true }
         let ticket = generation
-        status = resizing ? "正在适配窗口大小…" : "正在启动实时识别…"
+        message = resizing ? .resizing : .starting
         reader = Task {
             do {
                 if resizing { try await Task.sleep(for: .milliseconds(250)) }
@@ -217,7 +232,7 @@ final class Session: ObservableObject {
                     guard let self, ticket == self.generation else { return }
                     self.receive(frame, ticket: ticket)
                 }
-                if ticket == generation { throw LensError("窗口采集已中断") }
+                if ticket == generation { throw LensError(.interrupted) }
             } catch {
                 fail(error, ticket: ticket)
             }
@@ -255,7 +270,7 @@ final class Session: ObservableObject {
         let ticket = generation
         busy = true
         visible = true
-        status = snapshot == nil ? "正在截取窗口…" : "正在读取保留的截图…"
+        message = snapshot == nil ? .capturing : .reusing
         Task {
             defer { if ticket == generation { busy = false } }
             do {
@@ -278,7 +293,7 @@ final class Session: ObservableObject {
         if backend == nil { backend = try Backend(root: AppDelegate.root) }
         guard let backend else { return }
         let started = ContinuousClock.now
-        status = live ? "实时检测中…" : "正在检测 · 首次加载模型可能较慢"
+        message = live ? .detectingLive : .detecting
         let describe = model == "omni" && captions
         let events = backend.run(snapshot: frame, region: region, model: model,
                                  threshold: 0.05, caption: describe, limit: limit, paced: live)
@@ -306,19 +321,18 @@ final class Session: ObservableObject {
                 focus = nil
                 device = event.device?.uppercased() ?? ""
                 count = limit == 0 ? items.count : min(limit, items.count)
-                status = describe && count > 0 ? "正在描述图标 · 0 / \(count)" : "检测完成"
+                message = describe && count > 0 ? .progress(0, count) : .complete
             }
             guard pending == nil else { continue }
             if let offset = event.offset, let list = event.captions {
                 for (i, text) in list.enumerated() where items.indices.contains(offset + i) {
                     items[offset + i].caption = text
                 }
-                status = "正在描述图标 · \(offset + list.count) / \(count)"
+                message = .progress(offset + list.count, count)
                 redraw()
             }
             if event.done == true {
-                let prefix = live ? "实时 · " : ""
-                status = "\(prefix)\(device) · \(event.ms ?? 0) ms · \(items.count) 个候选"
+                message = .summary(live: live, device: device, ms: event.ms ?? 0, count: items.count)
             }
         }
     }
@@ -330,8 +344,8 @@ final class Session: ObservableObject {
         backend?.stop()
         backend = nil
         permitted = CGPreflightScreenCaptureAccess()
-        status = wasLive ? "实时识别已停止" : (items.isEmpty ? "识别失败" : "图标描述失败，已保留检测框")
-        failure = error.localizedDescription
+        message = wasLive ? .stopped : (items.isEmpty ? .failed : .captionFailed)
+        issue = (error as? LensError)?.message ?? Phrase(error.localizedDescription, error.localizedDescription)
     }
 
     func shutdown() {

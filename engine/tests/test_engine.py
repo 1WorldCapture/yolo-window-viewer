@@ -3,10 +3,15 @@ import unittest
 import torch
 from PIL import Image
 
-from engine.inference import crop, decode, detection, Pipeline
+from engine.inference import crop, decode, detection, ModelError, Pipeline, UltralyticsDetector
 
 
 class EngineTests(unittest.TestCase):
+    def test_missing_model_returns_localizable_code(self):
+        with self.assertRaises(ModelError) as caught:
+            UltralyticsDetector("", "cpu")
+        self.assertEqual(caught.exception.code, "missing_weights")
+
     def test_decode_and_suppress(self):
         outputs = []
         for stride in (8, 16, 32):
@@ -17,6 +22,7 @@ class EngineTests(unittest.TestCase):
             outputs[1][0, :, 7, col] = torch.tensor([col - 10, 5, 20 - col, 5])
         results = decode(outputs, (640, 320), 0.05)
         self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["label"], "Icon")
         self.assertAlmostEqual(results[0]["x"], 42 / 640)
         self.assertAlmostEqual(results[0]["y"], 10 / 320)
         self.assertAlmostEqual(results[0]["h"], 40 / 320)

@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 final class Host: NSHostingView<Inspector> {
@@ -16,11 +17,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
     }
 
-    private let state = Session()
+    private let state = Session(defaults: CommandLine.arguments.contains("--self-test") ? nil : .standard)
     private let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private var host: Host!
+    private var languageObserver: AnyCancellable?
 
     static func main() {
         signal(SIGPIPE, SIG_IGN)
@@ -33,13 +35,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         status.button?.image = NSImage(systemSymbolName: "viewfinder", accessibilityDescription: "WindowLens")
-        let menu = NSMenu()
-        for (title, action) in [("显示悬浮条", #selector(show)), ("屏幕录制权限…", #selector(settings)),
-                                ("退出 WindowLens", #selector(quit))] {
-            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
-            item.target = self
+        languageObserver = state.$language.removeDuplicates().sink { [weak self] language in
+            self?.updateMenu(language)
         }
-        status.menu = menu
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
@@ -59,6 +57,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if CommandLine.arguments.contains("--self-test") {
             Task { await self.check() }
         }
+    }
+
+    private func updateMenu(_ ui: AppLanguage) {
+        let menu = NSMenu()
+        for (title, action) in [(ui[.showPanel], #selector(show)), (ui[.settings], #selector(settings))] {
+            menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+        }
+        let languages = NSMenu()
+        for language in AppLanguage.allCases {
+            let item = languages.addItem(withTitle: language.name, action: #selector(selectLanguage(_:)),
+                                         keyEquivalent: "")
+            item.target = self
+            item.representedObject = language
+            item.state = language == ui ? .on : .off
+        }
+        menu.addItem(withTitle: ui[.language], action: nil, keyEquivalent: "").submenu = languages
+        menu.addItem(.separator())
+        menu.addItem(withTitle: ui[.quit], action: #selector(quit), keyEquivalent: "").target = self
+        status.menu = menu
+    }
+
+    @objc private func selectLanguage(_ sender: NSMenuItem) {
+        if let language = sender.representedObject as? AppLanguage { state.language = language }
     }
 
     @objc func show() {
@@ -97,48 +118,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Render only the inspector we own. No screen permission or user window is needed.
     private func check() async {
         do {
-            try await Task.sleep(for: .milliseconds(450))
-            host.layoutSubtreeIfNeeded()
-            guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
-                throw LensError("无法渲染面板")
-            }
-            host.cacheDisplay(in: host.bounds, to: rep)
-            guard let image = rep.cgImage else { throw LensError("面板图像为空") }
-            let target = Target(id: 0, pid: getpid(), name: "测试", frame: panel.frame)
-            let snapshot = Snapshot(target: target, image: image)
-            let build = Self.root.appendingPathComponent("build")
-            try snapshot.png(region: .unit).write(to: build.appendingPathComponent("inspector.png"))
             let backend = try Backend(root: Self.root)
             defer { backend.stop() }
-            let events = backend.run(snapshot: snapshot, region: .unit, model: "omni",
-                                     threshold: 0.25, caption: true, limit: 8)
-            var items: [Detection] = []
-            for try await result in events {
-                if let list = result.items { items = list }
-                if let list = result.captions, let offset = result.offset {
-                    for (i, caption) in list.enumerated() { items[offset + i].caption = caption }
-                }
-                if result.done == true { print("推理耗时 \(result.ms ?? 0) ms") }
+            try await renderPreview(backend: backend, suffix: "")
+            guard let menu = status.menu,
+                  let languages = menu.item(withTitle: "Language")?.submenu,
+                  let item = languages.item(withTitle: AppLanguage.chinese.name) else {
+                throw LensError("Language menu unavailable.")
             }
-            guard items.first?.caption?.isEmpty == false else { throw LensError("未生成描述") }
-            let marks = MarkView(frame: host.bounds)
-            marks.clearsBackground = false
-            marks.items = Array(items.enumerated()).map { ($0.offset, $0.element) }
-            let annotated = NSImage(size: host.bounds.size, flipped: true) { _ in
-                NSImage(cgImage: image, size: self.host.bounds.size).draw(in: self.host.bounds,
-                    from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-                marks.draw(marks.bounds)
-                return true
+            languages.performActionForItem(at: languages.index(of: item))
+            guard state.language == .chinese, status.menu?.item(withTitle: state.language[.language]) != nil else {
+                throw LensError("Could not switch the menu language.")
             }
-            guard let result = annotated.tiffRepresentation,
-                  let png = NSBitmapImageRep(data: result)?.representation(using: .png, properties: [:])
-            else { throw LensError("无法生成标注预览") }
-            try png.write(to: build.appendingPathComponent("overlay.png"))
-            print("检出 \(items.count) 个目标，已生成 \(items.compactMap(\.caption).count) 条描述")
+            try await renderPreview(backend: backend, suffix: "-zh-CN")
             exit(0)
         } catch {
             print(error.localizedDescription)
             exit(1)
         }
+    }
+
+    private func renderPreview(backend: Backend, suffix: String) async throws {
+        try await Task.sleep(for: .milliseconds(450))
+        host.layoutSubtreeIfNeeded()
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+            throw LensError("Could not render the panel.")
+        }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        guard let image = rep.cgImage else { throw LensError("Empty panel image.") }
+        let target = Target(id: 0, pid: getpid(), name: "WindowLens", frame: panel.frame)
+        let snapshot = Snapshot(target: target, image: image)
+        let build = Self.root.appendingPathComponent("build")
+        try snapshot.png(region: .unit).write(to: build.appendingPathComponent("inspector\(suffix).png"))
+        let events = backend.run(snapshot: snapshot, region: .unit, model: "omni",
+                                 threshold: 0.25, caption: true, limit: 8)
+        var items: [Detection] = []
+        for try await result in events {
+            if let list = result.items { items = list }
+            if let list = result.captions, let offset = result.offset {
+                for (i, caption) in list.enumerated() { items[offset + i].caption = caption }
+            }
+            if result.done == true { print("Inference took \(result.ms ?? 0) ms") }
+        }
+        guard items.first?.caption?.isEmpty == false else { throw LensError("No captions generated.") }
+        let marks = MarkView(frame: host.bounds)
+        marks.iconName = state.iconName
+        marks.clearsBackground = false
+        marks.items = Array(items.enumerated()).map { ($0.offset, $0.element) }
+        let annotated = NSImage(size: host.bounds.size, flipped: true) { _ in
+            NSImage(cgImage: image, size: self.host.bounds.size).draw(in: self.host.bounds,
+                from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            marks.draw(marks.bounds)
+            return true
+        }
+        guard let result = annotated.tiffRepresentation,
+              let png = NSBitmapImageRep(data: result)?.representation(using: .png, properties: [:])
+        else { throw LensError("Could not render the overlay.") }
+        try png.write(to: build.appendingPathComponent("overlay\(suffix).png"))
+        print("\(state.language.name) · \(items.count) objects, \(items.compactMap(\.caption).count) captions")
     }
 }

@@ -6,12 +6,13 @@
     <key>CFBundleName</key><string>WindowLens</string>
     <key>CFBundleIdentifier</key><string>com.1worldcapture.WindowLens</string>
     <key>CFBundleIconFile</key><string>WindowLens</string>
-    <key>CFBundleVersion</key><string>3</string>
-    <key>CFBundleShortVersionString</key><string>0.2.1</string>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleVersion</key><string>4</string>
+    <key>CFBundleShortVersionString</key><string>0.3.0</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>LSMinimumSystemVersion</key><string>14.4</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSScreenCaptureUsageDescription</key><string>手动识别或开启实时识别时采集选定窗口，在本机检测目标并显示标注。</string>
+    <key>NSScreenCaptureUsageDescription</key><string>WindowLens captures the selected window for local object detection when you click Detect or enable Live detection.</string>
 </dict>
 </plist>

@@ -14,7 +14,7 @@ os.environ.update(HF_HUB_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1",
 
 import torch
 from PIL import Image
-from engine.inference import Pipeline
+from engine.inference import ModelError, Pipeline
 
 
 def send(**fields):
@@ -58,6 +58,8 @@ def main():
             return
         try:
             process(pipeline, header, data)
+        except ModelError as error:
+            send(code=error.code, error=str(error))
         except Exception as error:
             traceback.print_exc()
             send(error=str(error)[:400] or type(error).__name__)

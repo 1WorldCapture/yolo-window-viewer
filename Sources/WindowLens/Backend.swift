@@ -5,7 +5,9 @@ struct Detection: Decodable {
     let label: String
     var caption: String?
     var rect: CGRect { CGRect(x: x, y: y, width: w, height: h) }
-    var title: String { caption.flatMap { $0.isEmpty ? nil : $0 } ?? label }
+    func title(iconName: String?) -> String {
+        caption.flatMap { $0.isEmpty ? nil : $0 } ?? iconName ?? label
+    }
     var percent: String { "\(Int((score * 100).rounded()))%" }
 }
 
@@ -22,7 +24,7 @@ struct Response: Decodable {
     let items: [Detection]?
     let captions: [String]?
     let offset, ms: Int?
-    let error, device: String?
+    let error, code, device: String?
     let done, ready: Bool?
 }
 
@@ -36,7 +38,7 @@ final class Backend {
     init(root: URL) throws {
         let python = root.appendingPathComponent(".venv/bin/python")
         guard FileManager.default.isExecutableFile(atPath: python.path) else {
-            throw LensError("未找到推理环境，请在项目中运行 ./build.sh")
+            throw LensError(.missingRuntime)
         }
         process.executableURL = python
         process.arguments = ["-B", "-m", "engine.worker"]
@@ -90,11 +92,17 @@ final class Backend {
             while let end = buffer.firstIndex(of: 10) {
                 let response = try JSONDecoder().decode(Response.self, from: buffer[..<end])
                 buffer.removeSubrange(...end)
-                if let error = response.error { throw LensError(error) }
+                if let error = response.error {
+                    switch response.code {
+                    case "missing_weights": throw LensError(.missingWeights)
+                    case "unsupported_model": throw LensError(.unsupportedModel)
+                    default: throw LensError(error)
+                    }
+                }
                 stream.yield(response)
                 if response.done == true { return }
             }
         }
-        throw LensError("推理服务已退出，请重新识别。若问题持续，请检查模型及运行环境")
+        throw LensError(.workerStopped)
     }
 }

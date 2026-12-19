@@ -1,7 +1,15 @@
 import AppKit
 
-enum MarkStyle: String, CaseIterable {
-    case boxes = "仅框", number = "编号", label = "名称与分数"
+enum MarkStyle: CaseIterable {
+    case boxes, number, label
+
+    var title: Phrase {
+        switch self {
+        case .boxes: .boxes
+        case .number: .numbers
+        case .label: .scores
+        }
+    }
 }
 
 final class MarkPanel: NSPanel {
@@ -54,6 +62,7 @@ final class MarkView: NSView {
     var clearsBackground = true
     var items: [(Int, Detection)] = []
     var style = MarkStyle.label
+    var iconName: String?
     var region = CGRect.unit
     var covered = [CGRect]()
     var focus: Int?
@@ -122,7 +131,7 @@ final class MarkView: NSView {
             path.stroke()
             guard style != .boxes else { continue }
             let number = "\(index + 1)"
-            let text = style == .number ? number : "\(number)  \(item.title.prefix(42))  \(item.percent)"
+            let text = style == .number ? number : "\(number)  \(item.title(iconName: iconName).prefix(42))  \(item.percent)"
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold),
                 .foregroundColor: NSColor.white

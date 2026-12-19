@@ -53,7 +53,7 @@ final class LiveTests: XCTestCase {
             button.frame = CGRect(x: 40 + 150 * i, y: 60, width: 120, height: 35)
             window.contentView?.addSubview(button)
         }
-        let session = Session()
+        let session = Session(defaults: nil)
         defer { session.shutdown(); window.close() }
         session.model = "omni"
         session.limit = 8
@@ -70,6 +70,16 @@ final class LiveTests: XCTestCase {
         XCTAssertFalse(session.items.isEmpty)
         XCTAssertNotNil(session.items.first?.caption)
         let original = try XCTUnwrap(session.snapshot?.image)
+        let caption = session.items.first?.caption
+        session.language = .chinese
+        XCTAssertTrue(session.live)
+        XCTAssertTrue(session.overlay.isVisible)
+        XCTAssertEqual(session.overlay.marks.iconName, "图标")
+        XCTAssertTrue(session.status.contains("个候选"))
+        XCTAssertEqual(session.items.first?.caption, caption)
+        session.language = .english
+        XCTAssertEqual(session.overlay.marks.iconName, "Icon")
+        XCTAssertTrue(session.status.contains("candidate"))
         try await Task.sleep(for: .milliseconds(750))
         XCTAssertTrue(original === session.snapshot?.image)
         window.contentView?.subviews.forEach { $0.removeFromSuperview() }

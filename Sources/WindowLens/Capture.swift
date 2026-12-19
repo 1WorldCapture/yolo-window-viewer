@@ -2,9 +2,12 @@ import AppKit
 import ScreenCaptureKit
 
 struct LensError: LocalizedError {
-    let errorDescription: String?
-    init(_ text: String) { errorDescription = text }
-    static let changed = LensError("窗口已关闭、最小化或改变大小，请重新选择或识别")
+    let message: Phrase
+    var errorDescription: String? { message.english }
+
+    init(_ message: Phrase) { self.message = message }
+    init(_ detail: String) { self.init(Phrase(detail, detail)) }
+    static let changed = LensError(.windowLost)
 }
 
 struct Target: Identifiable, Hashable {
@@ -56,7 +59,7 @@ struct Snapshot {
 
     static func source(_ selection: Target) async throws -> (Target, SCContentFilter, SCStreamConfiguration) {
         guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
-            throw LensError("请在系统设置中允许屏幕录制，然后重新打开 WindowLens")
+            throw LensError(.permission)
         }
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
         guard let window = content.windows.first(where: {
@@ -84,7 +87,7 @@ struct Snapshot {
         let pixels = region.scaled(to: CGSize(width: image.width, height: image.height)).integral
         guard let crop = image.cropping(to: pixels),
               let data = NSBitmapImageRep(cgImage: crop).representation(using: .png, properties: [:])
-        else { throw LensError("无法读取选区，请重新框选") }
+        else { throw LensError(.cropFailed) }
         return data
     }
 }

@@ -7,8 +7,8 @@
 内置 [OmniParser](https://huggingface.co/microsoft/OmniParser-v2.0/tree/main) 的 `icon_detect_v3` 和 `icon_caption`，支持整窗、局部框选、实时更新和同一帧的多模型对比。截图和推理都在本机完成。
 
 <p align="center">
-  <img src="docs/images/inspector.png" width="310" alt="WindowLens 面板，包含窗口选择、实时识别、模型和置信度设置">
-  <img src="docs/images/overlay.png" width="310" alt="OmniParser 检测该面板后绘制的目标框、图标描述和置信度">
+  <img src="docs/images/inspector-zh-CN.png" width="310" alt="WindowLens 面板，包含窗口选择、实时识别、模型和置信度设置">
+  <img src="docs/images/overlay-zh-CN.png" width="310" alt="OmniParser 检测该面板后绘制的目标框、图标描述和置信度">
 </p>
 
 上图来自应用自测。左侧是控制面板，右侧是模型对同一张图的原始预测。标签中的百分比表示检测框置信度，图标描述也可能出错。
@@ -41,6 +41,8 @@ open build/WindowLens.app
 > **请保留项目目录结构。** 应用从 `build/WindowLens.app` 的上两级目录定位 `.venv/`、`engine/` 和 `models/`。单独把应用拖到「应用程序」目录会导致推理环境无法加载。
 
 ## 第一次识别
+
+WindowLens 首次启动默认使用英文。点击面板顶部的地球图标，或打开 macOS 菜单栏的取景框图标，选择「Language」→「简体中文」。应用会记住语言偏好，实时识别时切换语言也会保留检测结果。模型生成的描述和自定义类别名保留原文，系统对话框遵循 macOS 的语言设置。
 
 1. 打开悬浮条，在「目标窗口」下选择当前桌面上的窗口。同名窗口可按尺寸和窗口编号区分。首次使用时为 WindowLens 开启系统的屏幕录制权限，若 macOS 要求重启应用，从菜单栏取景框图标退出后再打开。
 2. 默认检测整个窗口。只看工具栏或聊天区时，点「框选区域」并拖出矩形，右键取消，点「恢复整窗」清除选区。拖动悬浮条左侧的六个点可以移动面板。
@@ -79,7 +81,7 @@ open build/WindowLens.app
 
 ## 隐私与常见问题
 
-普通识别通过 ScreenCaptureKit 采集指定窗口。图像在内存中经本机管道传给 Python 子进程，应用不会自动保存或上传截图。模型路径及最近一次选择保存在本机偏好中。从列表移除模型不会删除权重文件。下方的应用自测会主动保存两张面板预览图。
+普通识别通过 ScreenCaptureKit 采集指定窗口。图像在内存中经本机管道传给 Python 子进程，应用不会自动保存或上传截图。语言、模型路径和最近一次选择的模型保存在本机偏好中。从列表移除模型不会删除权重文件。下方的应用自测会为每种语言各保存一张面板预览图和一张标注图。
 
 | 现象 | 处理方式 |
 | --- | --- |
@@ -100,7 +102,7 @@ SwiftUI 和 AppKit 负责选窗、控制面板与标注，Python 进程负责模
 | Python 单元测试 | `.venv/bin/python -m unittest discover -s engine/tests` |
 | 用合成界面验证推理，可在末尾追加本地权重路径 | `.venv/bin/python engine/tests/smoke.py` |
 | 用真实模型验证临时窗口的采集、移动、实时刷新与停止 | `WINDOWLENS_CAPTURE_TEST=1 WINDOWLENS_LIVE_TEST=1 swift test` |
-| 渲染自身面板并输出 `build/inspector.png` 和 `build/overlay.png` | `build/WindowLens.app/Contents/MacOS/WindowLens --self-test` |
+| 生成英文版 `build/inspector.png` 和 `build/overlay.png`，以及文件名以 `-zh-CN.png` 结尾的中文版图片 | `build/WindowLens.app/Contents/MacOS/WindowLens --self-test` |
 
 窗口测试需要测试进程具备录屏权限。没有权限时用例会跳过。报告问题时请附上 macOS 版本、芯片、模型类型、识别模式和复现步骤。分享截图前请移除个人信息。
 

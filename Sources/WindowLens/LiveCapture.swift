@@ -8,16 +8,16 @@ struct FrameFilter {
     mutating func image(_ buffer: CVPixelBuffer, region: CGRect) throws -> CGImage? {
         guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA,
               CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else {
-            throw LensError("无法读取窗口画面")
+            throw LensError(.frameFailed)
         }
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
-        guard let base = CVPixelBufferGetBaseAddress(buffer) else { throw LensError("窗口图像为空") }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { throw LensError(.emptyFrame) }
         let width = CVPixelBufferGetWidth(buffer)
         let height = CVPixelBufferGetHeight(buffer)
         let row = CVPixelBufferGetBytesPerRow(buffer)
         let rect = region.intersection(.unit).scaled(to: CGSize(width: width, height: height))
             .integral.intersection(CGRect(x: 0, y: 0, width: width, height: height))
-        guard !rect.isEmpty else { throw LensError("请重新框选区域") }
+        guard !rect.isEmpty else { throw LensError(.reselect) }
         if let previous, stride == row, previous.count == row * height {
             let unchanged = previous.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) -> Bool in
                 guard let old = bytes.baseAddress else { return false }
@@ -36,7 +36,7 @@ struct FrameFilter {
               let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
                                   bytesPerRow: row, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: info,
                                   provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
-        else { throw LensError("无法转换窗口图像") }
+        else { throw LensError(.conversionFailed) }
         previous = data
         stride = row
         return image
